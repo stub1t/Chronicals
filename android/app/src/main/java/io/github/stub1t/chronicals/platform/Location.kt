@@ -57,10 +57,19 @@ object PhoneLocation {
         return 2 * 6371 * asin(sqrt(h))
     }
 
-    /** Away from home, today gets the current place (unless set by hand); back home clears an automatic place. */
-    suspend fun updateTodaysPlace(context: Context) {
+    /**
+     * Away from home, today gets the current place (unless set by hand); back home clears an automatic place.
+     * Runs when the app comes to the front, at most once an hour unless [force]d (just turned on).
+     */
+    suspend fun updateTodaysPlace(context: Context, force: Boolean = false) {
         val app = context.applicationContext as ChronicalsApp
         if (!app.settings.autoLocation.value) return
+        val now = System.currentTimeMillis()
+        val last = app.settings.lastPlaceCheck
+        val sameDay = java.time.Instant.ofEpochMilli(last).atZone(Times.zone()).toLocalDate() == Times.today()
+        // A new day gets its place right away.
+        if (!force && sameDay && now - last < 3_600_000) return
+        app.settings.lastPlaceCheck = now
         val date = Times.today().toString()
         val profile = app.diary.profile()
         val entry = app.diary.entryByDate(date)

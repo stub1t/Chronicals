@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +36,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +106,11 @@ fun DayContent(vm: DayViewModel, isToday: Boolean, openLogId: String? = null, on
         onLogOpened()
     }
 
+    // "Still going · for 1 hour" moves on while the screen is open.
+    val now by produceState(Instant.now()) { while (true) { delay(30_000); value = Instant.now() } }
+    val app = context.applicationContext as io.github.stub1t.chronicals.ChronicalsApp
+    val reminders by app.settings.reminders.collectAsStateWithLifecycle()
+
     fun rank(list: List<String>, id: String) = list.indexOf(id).let { if (it == -1) Int.MAX_VALUE else it }
     val quickTypes = state.types.filter { !it.hidden && it.category != "meal" }
         .sortedWith(compareBy({ rank(state.typeRanking, it.id) }, { it.sortOrder }))
@@ -124,7 +135,7 @@ fun DayContent(vm: DayViewModel, isToday: Boolean, openLogId: String? = null, on
             } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (log in logs) {
                     val type = state.types.firstOrNull { it.id == log.entryTypeId }
-                    LogRow(log, type, onOpen = { sheetType = type; sheetLog = log }, onEnd = {
+                    LogRow(log, type, now, reminders.ongoingHours, onOpen = { sheetType = type; sheetLog = log }, onEnd = {
                         // Ended now, or at its start if that is still ahead.
                         val now = Instant.now()
                         val start = Times.parse(log.startTime)
@@ -243,7 +254,7 @@ fun Empty(text: String) {
 
 /** One log as a tappable card; an ongoing symptom gets "End now". */
 @Composable
-fun LogRow(log: Log, type: EntryType?, onOpen: () -> Unit, onEnd: () -> Unit) {
+fun LogRow(log: Log, type: EntryType?, now: Instant, ongoingHours: Int, onOpen: () -> Unit, onEnd: () -> Unit) {
     val context = LocalContext.current
     val color = typeColor(type)
     val meal = type?.category == "meal"
@@ -283,9 +294,9 @@ fun LogRow(log: Log, type: EntryType?, onOpen: () -> Unit, onEnd: () -> Unit) {
         }
         if (log.endTime == null && hasDuration(type?.category)) {
             HorizontalDivider(color = color.copy(alpha = 0.2f))
-            // After three hours, ask whether it is still there.
-            val minutes = Duration.between(Times.parse(log.startTime), Instant.now()).toMinutes().coerceAtLeast(0)
-            val overdue = minutes >= 180
+            // After the "still going?" time from the reminder settings (3 hours when off), ask whether it is still there.
+            val minutes = Duration.between(Times.parse(log.startTime), now).toMinutes().coerceAtLeast(0)
+            val overdue = minutes >= (ongoingHours.takeIf { it > 0 } ?: 3) * 60L
             Row(Modifier.fillMaxWidth().clickable(onClick = onEnd).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.StopCircle, null, Modifier.size(18.dp), tint = color)
                 Spacer(Modifier.width(8.dp))
@@ -299,23 +310,34 @@ fun LogRow(log: Log, type: EntryType?, onOpen: () -> Unit, onEnd: () -> Unit) {
     }
 }
 
-/** The day's note; saved 0.7 s after the last key press. */
+/** The day's note; saved 0.7 s after the last key press, and at once when the screen is left before that. */
 @Composable
 private fun NoteField(vm: DayViewModel, stored: String?, loaded: Boolean) {
     // Read once when loaded: syncing from later saves could overwrite what is being typed.
     var note by rememberSaveable(loaded) { mutableStateOf(stored ?: "") }
-    var edited by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
-    LaunchedEffect(note, edited) {
-        if (!edited) return@LaunchedEffect
+    val latest by rememberUpdatedState(note)
+    LaunchedEffect(note, pending) {
+        if (!pending) return@LaunchedEffect
         saved = false
         delay(700)
         vm.write { setNote(vm.date.toString(), note) }
+        pending = false
         saved = true
+    }
+    // On its own thread: a closed day page's view model may already be cleared, and its scope with it.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pending) {
+                val text = latest
+                Thread { vm.diary.setNote(vm.date.toString(), text) }.start()
+            }
+        }
     }
     OutlinedTextField(
         value = note,
-        onValueChange = { note = it; edited = true },
+        onValueChange = { note = it; pending = true },
         placeholder = { Text(stringResource(R.string.today_note_placeholder)) },
         minLines = 3,
         supportingText = if (saved) ({ Text(stringResource(R.string.today_note_saved)) }) else null,
@@ -341,8 +363,7 @@ private fun TriggerChips(state: DayState, vm: DayViewModel, max: Int = 8) {
 
     fun toggle(id: String) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        val on = state.hasTrigger(id)
-        vm.write { if (on) removeDayTrigger(vm.date.toString(), id) else addDayTrigger(vm.date.toString(), id) }
+        vm.toggleTrigger(id, state.hasTrigger(id))
     }
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,7 +373,8 @@ private fun TriggerChips(state: DayState, vm: DayViewModel, max: Int = 8) {
     }
 
     if (showAll) ModalBottomSheet(onDismissRequest = { showAll = false }) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(stringResource(R.string.triggers_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             for (category in listOf("activity", "food", "environment", "medication", "custom")) {
                 val inGroup = offered.filter { it.category == category }.sortedBy { localize(it.name) }

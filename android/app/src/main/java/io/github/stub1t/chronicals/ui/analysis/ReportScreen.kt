@@ -93,7 +93,8 @@ fun ReportScreen(diary: Diary, onBack: () -> Unit) {
     var to by remember { mutableStateOf(today.toString()) }
     var picked by remember { mutableStateOf(setOf<String>()) }
     var picking by remember { mutableStateOf<String?>(null) }
-    val types = remember { diary.entryTypes() }
+    var types by remember { mutableStateOf(emptyList<io.github.stub1t.chronicals.data.EntryType>()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { types = withContext(Dispatchers.IO) { diary.entryTypes() } }
     val csvName = "chronicals-report-$from-$to.csv"
 
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->

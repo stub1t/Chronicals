@@ -50,9 +50,19 @@ class AnalysisViewModel(private val diary: Diary) : ViewModel() {
     /** An entry type id, 'all', or null for the default. */
     val type = MutableStateFlow<String?>(null)
 
-    val state: StateFlow<AnalysisState> = combine(period, type, diary.changes) { p, t, _ -> compute(p, t) }
+    /** The inputs of the last result, so coming back to the tab without changes reuses it instead of computing again. */
+    @Volatile private var last: Triple<String, String?, Long>? = null
+    @Volatile private var lastState = AnalysisState()
+
+    // Computed only while the tab is on screen: a trigger tapped on Today does not recompute the analysis in the background.
+    val state: StateFlow<AnalysisState> = combine(period, type, diary.changes) { p, t, version ->
+        val key = Triple(p, t, version)
+        // A new day also changes the period, so the key includes the date.
+        if (key == last && lastState.to == Times.today().toString()) lastState
+        else compute(p, t).also { last = key; lastState = it }
+    }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, AnalysisState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalysisState())
 
     private fun compute(period: String, typeParam: String?): AnalysisState {
         val today = Times.today().toString()

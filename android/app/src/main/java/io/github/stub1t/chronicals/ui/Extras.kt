@@ -63,7 +63,8 @@ fun PlaceSearch(diary: Diary) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<WeatherSource.Place>>(emptyList()) }
-    var home by remember { mutableStateOf(diary.profile().locationName) }
+    var home by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { home = withContext(Dispatchers.IO) { diary.profile().locationName } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         home?.let { name ->
             ListItem(headlineContent = { Text(name) }, leadingContent = { Icon(Icons.Outlined.Place, null) },

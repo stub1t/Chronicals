@@ -79,7 +79,8 @@ object Reminders {
         return planned
     }
 
-    /** Replaces every scheduled alarm with the current plan. Call after settings, medications or logs change. */
+    /** Replaces every scheduled alarm with the current plan. Call after settings, medications or logs change. One at a time: the app, the receiver and the settings all call it. */
+    @Synchronized
     fun sync(context: Context) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

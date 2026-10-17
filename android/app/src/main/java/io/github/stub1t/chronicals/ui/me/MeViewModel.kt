@@ -31,7 +31,7 @@ data class MeState(
 class MeViewModel(val diary: Diary) : ViewModel() {
     val state: StateFlow<MeState> = diary.changes.map {
         MeState(true, diary.profile(), diary.medications(), diary.medicationChanges(), diary.entryTypes(), diary.triggers())
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, MeState())
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MeState())
 
     fun write(block: Diary.() -> Unit) {
         viewModelScope.launch(Dispatchers.IO) { diary.block() }

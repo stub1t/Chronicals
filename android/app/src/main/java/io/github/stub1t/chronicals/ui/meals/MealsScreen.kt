@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +71,8 @@ fun MealsScreen(diary: Diary) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val today = Times.today()
-    var date by rememberSaveable { mutableStateOf(today.toString()) }
+    // Not saved with the tab: coming back to Meals opens on today again.
+    var date by remember { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(date)
     val vm: DayViewModel = viewModel(key = "meals-$date") { DayViewModel(diary, day) }
     val state by vm.state.collectAsStateWithLifecycle()

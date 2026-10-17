@@ -195,6 +195,8 @@ fun LogSheet(
                         onSave(LogInput(Times.iso(start()), end(), cleaned))
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
+                    // A required text (the note of a Note) can't be empty; scales start in the middle, so they always have a value.
+                    enabled = type.fields.none { f -> f.required && (f.type == "textarea" || f.type == "text") && (values[f.key] as? String).isNullOrBlank() },
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(if (log != null) stringResource(R.string.save) else stringResource(R.string.log_add, localize(type.name)), fontWeight = FontWeight.Bold)

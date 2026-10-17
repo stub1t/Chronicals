@@ -10,7 +10,9 @@ import android.view.WindowManager
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
@@ -37,6 +39,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+// The scrims enableEdgeToEdge uses by default for the three-button navigation bar.
+private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ChronicalsApp
     private var locked by mutableStateOf(false)
@@ -53,8 +59,13 @@ class MainActivity : ComponentActivity() {
         pendingLock?.invoke(result.resultCode == RESULT_OK); pendingLock = null
     }
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri -> uri?.let(::export) }
-    private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { importUri = it } }
+    private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        importName = displayName(uri)
+        importUri = uri
+    }
     private var importUri by mutableStateOf<Uri?>(null)
+    private var importName = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -80,10 +91,17 @@ class MainActivity : ComponentActivity() {
             },
             setAutoLocation = { on, done ->
                 if (!on) { app.settings.setAutoLocation(false); done(true) }
-                else if (PhoneLocation.allowed(this)) { app.settings.setAutoLocation(true); updatePlace(); done(true) }
+                else if (PhoneLocation.allowed(this)) { app.settings.setAutoLocation(true); updatePlace(force = true); done(true) }
                 else {
-                    pending = { granted -> if (granted) { app.settings.setAutoLocation(true); updatePlace() }; done(granted) }
+                    pending = { granted -> if (granted) { app.settings.setAutoLocation(true); updatePlace(force = true) }; done(granted) }
                     askPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            },
+            requestNotifications = {
+                // Medication reminder times need it too, also when the daily reminder is off.
+                if (Build.VERSION.SDK_INT >= 33 && !io.github.stub1t.chronicals.platform.Reminders.canNotify(this)) {
+                    pending = { syncReminders() }
+                    askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             },
             exportBackup = { exportFile.launch("chronicals-${Times.today()}.db") },
@@ -97,13 +115,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme by app.settings.theme.collectAsStateWithLifecycle()
             val timeFormat by app.settings.timeFormat.collectAsStateWithLifecycle()
-            ChronicalsTheme(dark = when (theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }) {
+            val dark = when (theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+            // Status and navigation bar icons follow the app's theme, not only the phone's.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+                )
+                onDispose {}
+            }
+            ChronicalsTheme(dark = dark) {
                 if (locked) LockScreen { unlock { ok -> if (ok) locked = false } }
                 // Times are formatted while composing, so a new format redraws everything.
                 else key(timeFormat) {
                     clockFormat = timeFormat
                     AppScaffold(app.diary, app.settings, actions, placeSearch = { PlaceSearch(app.diary) }, openLog = openLog, onLogOpened = { openLog = null },
-                        importUri = importUri, onImport = ::restore, onImportCancelled = { importUri = null })
+                        importUri = importUri, importName = importName, onImport = ::restore, onImportCancelled = { importUri = null })
                 }
             }
         }
@@ -134,8 +161,17 @@ class MainActivity : ComponentActivity() {
         hiddenAt = SystemClock.elapsedRealtime()
     }
 
-    private fun unlock(done: (Boolean) -> Unit) =
-        AppLock.prompt(this, getString(R.string.app_lock_prompt), done) { intent -> pendingLock = done; confirmCredential.launch(intent) }
+    /** A prompt is open: returning from it calls onStart again, which must not open a second one. */
+    private var prompting = false
+
+    private fun unlock(done: (Boolean) -> Unit) {
+        // Without a screen lock on the phone there is nothing to check against; staying locked would shut the diary for good.
+        if (!AppLock.available(this)) { done(true); return }
+        if (prompting) return
+        prompting = true
+        val finish = { ok: Boolean -> prompting = false; done(ok) }
+        AppLock.prompt(this, getString(R.string.app_lock_prompt), finish) { intent -> pendingLock = finish; confirmCredential.launch(intent) }
+    }
 
     /** While the lock is on, the app is hidden in the recent apps view and screenshots are blocked. */
     private fun applySecure() {
@@ -146,8 +182,8 @@ class MainActivity : ComponentActivity() {
     private fun syncReminders() = lifecycleScope.launch(Dispatchers.IO) { io.github.stub1t.chronicals.platform.Reminders.sync(this@MainActivity) }
 
     /** Today's place when away (if on), then today's weather (if on). */
-    private fun updatePlace() = lifecycleScope.launch(Dispatchers.IO) {
-        PhoneLocation.updateTodaysPlace(this@MainActivity)
+    private fun updatePlace(force: Boolean = false) = lifecycleScope.launch(Dispatchers.IO) {
+        PhoneLocation.updateTodaysPlace(this@MainActivity, force)
         WeatherSource.ensure(app.diary, listOf(Times.today().toString()))
     }
 
@@ -160,6 +196,12 @@ class MainActivity : ComponentActivity() {
         }
         message?.let { app.showMessage(it) }
     }
+
+    /** The file name the picker shows, for the confirmation. */
+    private fun displayName(uri: Uri): String =
+        runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
 
     private fun restore(uri: Uri) {
         importUri = null

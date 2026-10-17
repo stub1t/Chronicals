@@ -63,6 +63,8 @@ class MeActions(
     val setAppLock: (Boolean, (String?) -> Unit) -> Unit,
     /** Asks for the location permission; false when it was refused. */
     val setAutoLocation: (Boolean, (Boolean) -> Unit) -> Unit,
+    /** Android 13+: asks for notifications, for medication reminder times. */
+    val requestNotifications: () -> Unit,
     val exportBackup: () -> Unit,
     val importBackup: () -> Unit,
     /** Android 13+: the system's per-app language screen. */

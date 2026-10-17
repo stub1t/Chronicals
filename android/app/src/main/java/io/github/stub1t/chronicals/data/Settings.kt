@@ -45,6 +45,11 @@ class Settings(context: Context) {
     val autoLocation: StateFlow<Boolean> = _autoLocation.asStateFlow()
     fun setAutoLocation(on: Boolean) { prefs.edit().putBoolean("auto-location", on).apply(); _autoLocation.value = on }
 
+    /** When automatic location last looked where the phone is (epoch ms). */
+    var lastPlaceCheck: Long
+        get() = prefs.getLong("last-place-check", 0)
+        set(value) = prefs.edit().putLong("last-place-check", value).apply()
+
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
         set(value) = prefs.edit().putBoolean("onboarded", value).apply()

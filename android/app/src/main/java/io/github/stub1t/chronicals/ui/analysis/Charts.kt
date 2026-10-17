@@ -25,6 +25,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +68,8 @@ fun Heatmap(days: List<Pair<String, Double?>>, color: Color, typeName: String, l
     val cell = 12.dp; val gap = 3.dp
     val density = LocalDensity.current
     val scroll = rememberScrollState()
-    LaunchedEffect(days) { scroll.scrollTo(scroll.maxValue) }
+    // To today, once the grid is laid out and its width known.
+    LaunchedEffect(days) { scroll.scrollTo(snapshotFlow { scroll.maxValue }.first { it > 0 || cells.size <= 7 * 20 }) }
     var picked by remember(days) { mutableStateOf<Pair<String, Double?>?>(null) }
     val empty = MaterialTheme.colorScheme.outlineVariant
     val ring = MaterialTheme.colorScheme.onSurface

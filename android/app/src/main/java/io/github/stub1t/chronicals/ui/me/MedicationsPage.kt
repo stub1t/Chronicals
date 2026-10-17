@@ -82,7 +82,7 @@ private fun date(d: String) = LocalDate.parse(d).format(DateTimeFormatter.ofPatt
 /** Active and past medications, dose changes and the change history. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit) {
+fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit, requestNotifications: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Medication?>(null) }
     var editOpen by remember { mutableStateOf(false) }
@@ -154,7 +154,7 @@ fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (editOpen) MedicationSheet(vm, editing) { editOpen = false }
+    if (editOpen) MedicationSheet(vm, editing, requestNotifications) { editOpen = false }
     doseMed?.let { med -> DoseSheet(vm, med) { doseMed = null } }
     confirmDelete?.let { med ->
         AlertDialog(onDismissRequest = { confirmDelete = null }, text = { Text(stringResource(R.string.medications_delete_confirm, med.name)) },
@@ -165,7 +165,7 @@ fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun MedicationSheet(vm: MeViewModel, editing: Medication?, onClose: () -> Unit) {
+private fun MedicationSheet(vm: MeViewModel, editing: Medication?, requestNotifications: () -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -220,6 +220,7 @@ private fun MedicationSheet(vm: MeViewModel, editing: Medication?, onClose: () -
                         else createMedication(n, d, u, start, times, forTypes)
                     }
                     onClose()
+                    if (times.isNotEmpty()) requestNotifications()
                     scope.launch { snackbar.showSnackbar(context.getString(R.string.log_saved, n)) }
                 }) { Text(stringResource(R.string.save)) }
             }

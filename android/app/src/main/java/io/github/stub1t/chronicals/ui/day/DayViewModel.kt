@@ -34,10 +34,11 @@ data class DayState(
 
 /** One diary day for Today and the calendar's day page. Reloads off the main thread after every change to the diary. */
 class DayViewModel(val diary: Diary, val date: LocalDate) : ViewModel() {
+    // Only while the day is on screen (and 5 s after, across a rotation); the last state shows at once on return.
     val state: StateFlow<DayState> = diary.changes
         .map { load() }
         .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DayState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState())
 
     private fun load(): DayState {
         val recent = diary.entriesBetween(date.minusDays(90).toString(), date.toString())
@@ -56,7 +57,31 @@ class DayViewModel(val diary: Diary, val date: LocalDate) : ViewModel() {
 
     /** Fetches the day's weather if it is on and missing or stale; the state follows when it is stored. */
     fun loadWeather() {
-        viewModelScope.launch(Dispatchers.IO) { io.github.stub1t.chronicals.platform.WeatherSource.ensure(diary, listOf(date.toString())) }
+        weatherLoading.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                io.github.stub1t.chronicals.platform.WeatherSource.ensure(diary, listOf(date.toString()))
+            } finally {
+                weatherLoading.value = false
+            }
+        }
+    }
+
+    /** A fetch is on the way: no "no weather data" before it is done. */
+    val weatherLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Triggers with a change on the way; a second tap meanwhile is ignored, so it can't undo or repeat the first. */
+    private val toggling = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun toggleTrigger(id: String, on: Boolean) {
+        if (!toggling.add(id)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (on) diary.removeDayTrigger(date.toString(), id) else diary.addDayTrigger(date.toString(), id)
+            } finally {
+                toggling.remove(id)
+            }
+        }
     }
 
     /** Runs a write on a background thread; the state follows through [Diary.changes]. */

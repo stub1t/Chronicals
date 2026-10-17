@@ -242,3 +242,23 @@ Goal: Android only, rebuilt in Kotlin with Jetpack Compose so tabs switch instan
 - Report: summary, CSV and the printable HTML ported with their tests; the PDF goes through the system print dialog like before. The emulator's WebView crashes, so printing is untested here; a crashed renderer now shows an error instead of ending the app.
 - 37 JVM unit tests in native/ (formats, search, insights, report).
 - README and AGENTS.md rewritten for the native app; screenshots and banner taken from the native app on the emulator (demo data, purple wallpaper colours).
+
+## Review sweep of the native app (2026-10-17)
+
+- [x] Database: one lock around every access, so a fast double tap can't create two entries for one day and a restore can't close the file under a read; atomic change counter (two writes at once could leave a screen without the second); opened on first use instead of on the main thread at start; no write-ahead log, so a backup is a plain copy; table check skipped once adopted
+- [x] Own options added quickly both stay (read from the database, not a stale copy)
+- [x] Note: saved when the screen is left within the 0.7 s pause
+- [x] Trigger sheet scrolls and moves above the keyboard; a second tap on a trigger while the first is saving is ignored
+- [x] "Still going" text updates while the screen is open and asks "still there?" after the hours set for the reminder
+- [x] Note type can't be saved empty
+- [x] App lock: no second prompt on Android 7 and 8; no lockout when the phone's screen lock was removed
+- [x] Status bar icons follow the app's theme, not only the phone's
+- [x] Medication reminder times ask for the notification permission on Android 13+
+- [x] Automatic location: at most once an hour (and on a new day); the description says so
+- [x] Restore confirmation shows the file name; no flash of Today before the introduction; Meals opens on today again
+- [x] Weather card: no "no weather data" while the first fetch runs
+- [x] Speed: hidden tabs stop reloading after each change, Analysis reuses its last result, links work out the days once, search builds each day's text once, icons are built once, day grid scrolls to today reliably, reminder planning runs one at a time
+
+### Review
+
+- 37 unit tests pass. On the emulator: a fresh install, two triggers tapped at once on an empty day give one entry, the note saves, the trigger sheet scrolls to the new-trigger field, dark app theme on a light phone keeps the status bar readable.

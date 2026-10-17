@@ -85,11 +85,14 @@ private fun duoVector(data: DuoIconData, color: Color): ImageVector =
         data.solid.forEach { addPath(nodes(it.d), fill = SolidColor(color), fillAlpha = it.opacity) }
     }.build()
 
+/** Built icons by name and colour: the same few appear on every screen, so their paths are parsed once. */
+private val DUO_CACHE = java.util.concurrent.ConcurrentHashMap<Pair<String, Color>, ImageVector>()
+
 /** A built-in duo icon by name ('headache', 'medication', ...), in a colour. */
 @Composable
 fun DuoIcon(name: String, color: Color, size: Dp, modifier: Modifier = Modifier) {
     val data = DuoIcons.ALL[name] ?: return
-    val vector = remember(name, color) { duoVector(data, color) }
+    val vector = remember(name, color) { DUO_CACHE.getOrPut(name to color) { duoVector(data, color) } }
     Icon(vector, contentDescription = null, tint = Color.Unspecified, modifier = modifier.size(size))
 }
 

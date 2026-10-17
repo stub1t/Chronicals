@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.util.UUID
 
@@ -14,31 +15,41 @@ import java.util.UUID
  * The diary on the phone: the same SQLite file the Capacitor app wrote (files/chronicals.db), opened in
  * place. Reads are plain functions meant for a background thread; every write bumps [changes], which
  * the screens watch to reload.
+ *
+ * Every access holds one lock: compound writes (find the day's entry, else create it) can't interleave
+ * into two entries for one day, and a restore can't close the database under a running read. The file is
+ * opened on first use, so creating a Diary on the main thread costs nothing.
  */
 class Diary(context: Context) {
     val file = File(context.filesDir, FILE_NAME)
     private val cache = context.cacheDir
-    @Volatile private var db: SQLiteDatabase = open(file)
+    private val lock = Any()
+    private var opened: SQLiteDatabase? = null
+    /** Only touched while holding [lock]. */
+    private val db: SQLiteDatabase get() = opened ?: open(file).also { opened = it }
 
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
 
-    private fun changed() { _changes.value++ }
+    private fun changed() = _changes.update { it + 1 }
 
     // ─── Entry types ──────────────────────────────────────────────────────────
 
-    fun entryTypes(): List<EntryType> =
+    fun entryTypes(): List<EntryType> = locked {
         db.rawQuery("SELECT id, name, icon, color, metric_schema, category, sort_order, is_built_in, hidden, extra_options FROM entry_types ORDER BY sort_order", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.toEntryType()) } }
+    }
 
     fun setTypeHidden(id: String, hidden: Boolean) = write {
         db.update("entry_types", ContentValues().apply { put("hidden", hidden.int) }, "id = ?", arrayOf(id))
     }
 
-    /** Adds an own option to a field of a type (built-in or own); it sticks across seeds. */
+    /** Adds an own option to a field of a type (built-in or own); it sticks across seeds. Read here, so two quick additions both stay. */
     fun addOption(type: EntryType, fieldKey: String, option: String) = write {
-        val extra = type.extraOptions.toMutableMap()
-        extra[fieldKey] = (extra[fieldKey] ?: emptyList()) + option
+        val stored = db.rawQuery("SELECT extra_options FROM entry_types WHERE id = ?", arrayOf(type.id)).use { if (it.moveToFirst()) it.getStringOrNull(0) else null }
+        val extra = Json.parseObject(stored).mapValues { (_, v) -> (v as? List<*>)?.map { it.toString() } ?: emptyList() }.toMutableMap()
+        if (option in extra[fieldKey].orEmpty()) return@write
+        extra[fieldKey] = extra[fieldKey].orEmpty() + option
         db.update("entry_types", ContentValues().apply { put("extra_options", Json.stringify(extra)) }, "id = ?", arrayOf(type.id))
     }
 
@@ -49,13 +60,14 @@ class Diary(context: Context) {
     // ─── Triggers ─────────────────────────────────────────────────────────────
 
     /** All triggers, deleted ones included (marked hidden), so past days can still name them. */
-    fun triggers(): List<Trigger> =
+    fun triggers(): List<Trigger> = locked {
         db.rawQuery("SELECT id, name, category, is_built_in, hidden FROM triggers ORDER BY category, name", null).use { c ->
             buildList { while (c.moveToNext()) add(Trigger(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) != 0, c.getInt(4) != 0)) }
         }
+    }
 
     /** A new trigger, or a deleted one with the same name brought back; null when a visible one has the name. */
-    fun createTrigger(name: String, category: String = "custom"): Trigger? {
+    fun createTrigger(name: String, category: String = "custom"): Trigger? = locked {
         val same = triggers().firstOrNull { it.name == name }
         if (same != null && !same.hidden) return null
         write {
@@ -72,7 +84,7 @@ class Diary(context: Context) {
     fun entryByDate(date: String): Entry? = entriesBetween(date, date).firstOrNull()
 
     /** Full entries for every day from [from] to [to] (inclusive, YYYY-MM-DD), oldest first. */
-    fun entriesBetween(from: String, to: String): List<Entry> {
+    fun entriesBetween(from: String, to: String): List<Entry> = locked {
         val logs = db.rawQuery(
             """SELECT l.id, l.entry_id, l.entry_type_id, l.start_time, l.end_time, l.metric_values, l.intensity_cache
                FROM entry_type_logs l JOIN entries e ON e.id = l.entry_id WHERE e.date BETWEEN ? AND ? ORDER BY l.start_time""",
@@ -81,7 +93,7 @@ class Diary(context: Context) {
         val dayTriggers = db.rawQuery(
             """SELECT et.id, et.entry_id, et.trigger_id, t.name, t.category, et.note, t.is_built_in
                FROM entry_triggers et JOIN entries e ON e.id = et.entry_id LEFT JOIN triggers t ON t.id = et.trigger_id
-               WHERE e.date BETWEEN ? AND ?""",
+               WHERE e.date BETWEEN ? AND ? ORDER BY t.name""",
             arrayOf(from, to)
         ).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(1) to DayTrigger(c.getString(0), c.getString(2), c.getString(3) ?: "", c.getString(4) ?: "", c.getString(5), c.getInt(6) != 0)) }
@@ -100,24 +112,24 @@ class Diary(context: Context) {
         }
     }
 
-    fun countEntries(): Int = db.rawQuery("SELECT count(*) FROM entries", null).use { it.moveToFirst(); it.getInt(0) }
+    fun countEntries(): Int = locked { db.rawQuery("SELECT count(*) FROM entries", null).use { it.moveToFirst(); it.getInt(0) } }
 
     /** The entry id for a date, created if missing. */
-    fun ensureEntry(date: String): String {
+    fun ensureEntry(date: String): String = locked {
         db.rawQuery("SELECT id FROM entries WHERE date = ?", arrayOf(date)).use { if (it.moveToFirst()) return it.getString(0) }
         val id = uuid()
         write { db.insert("entries", null, ContentValues().apply { put("id", id); put("date", date) }) }
         return id
     }
 
-    fun setNote(date: String, note: String?) {
+    fun setNote(date: String, note: String?) = locked {
         val id = ensureEntry(date)
         write {
             db.execSQL("UPDATE entries SET note = ?, updated_at = datetime('now') WHERE id = ?", arrayOf(note?.ifBlank { null }, id))
         }
     }
 
-    fun addDayTrigger(date: String, triggerId: String) {
+    fun addDayTrigger(date: String, triggerId: String) = locked {
         val entryId = ensureEntry(date)
         write {
             db.insertWithOnConflict("entry_triggers", null, ContentValues().apply {
@@ -132,7 +144,7 @@ class Diary(context: Context) {
 
     // ─── Logs ─────────────────────────────────────────────────────────────────
 
-    fun addLog(date: String, typeId: String, startTime: String, endTime: String?, values: MetricValues) {
+    fun addLog(date: String, typeId: String, startTime: String, endTime: String?, values: MetricValues) = locked {
         val entryId = ensureEntry(date)
         write {
             db.insert("entry_type_logs", null, ContentValues().apply {
@@ -161,11 +173,12 @@ class Diary(context: Context) {
 
     // ─── Profile ──────────────────────────────────────────────────────────────
 
-    fun profile(): Profile =
+    fun profile(): Profile = locked {
         db.rawQuery("SELECT display_name, blood_type, location_lat, location_lon, location_name, weather_enabled FROM user_profile WHERE id = 'default'", null).use { c ->
             if (!c.moveToFirst()) Profile(null, null, null, null, null, false)
             else Profile(c.getStringOrNull(0), c.getStringOrNull(1), c.getDoubleOrNull(2), c.getDoubleOrNull(3), c.getStringOrNull(4), c.getInt(5) != 0)
         }
+    }
 
     fun updateProfile(displayName: String?, bloodType: String?) = write {
         db.execSQL("UPDATE user_profile SET display_name = ?, blood_type = ?, updated_at = datetime('now') WHERE id = 'default'",
@@ -186,7 +199,7 @@ class Diary(context: Context) {
     // ─── Entry types (own ones) ───────────────────────────────────────────────
 
     /** A new own type; null when the name is taken. */
-    fun createEntryType(name: String, icon: String?, color: String?, category: String, metricSchema: String): String? {
+    fun createEntryType(name: String, icon: String?, color: String?, category: String, metricSchema: String): String? = locked {
         if (exists("SELECT 1 FROM entry_types WHERE name = ?", name)) return null
         val id = uuid()
         val order = db.rawQuery("SELECT coalesce(max(sort_order), -1) + 1 FROM entry_types", null).use { it.moveToFirst(); it.getInt(0) }
@@ -200,7 +213,7 @@ class Diary(context: Context) {
     }
 
     /** Built-in types are refreshed by the seed, so only own types change here; false when the name is taken. */
-    fun updateEntryType(id: String, name: String, icon: String?, color: String?, metricSchema: String): Boolean {
+    fun updateEntryType(id: String, name: String, icon: String?, color: String?, metricSchema: String): Boolean = locked {
         if (exists("SELECT 1 FROM entry_types WHERE name = ? AND id != ?", name, id)) return false
         write {
             db.update("entry_types", ContentValues().apply { put("name", name); put("icon", icon); put("color", color); put("metric_schema", metricSchema) },
@@ -210,7 +223,7 @@ class Diary(context: Context) {
     }
 
     /** Deletes an own type without logs; a type in use can only be hidden. False when it is in use. */
-    fun deleteEntryType(id: String): Boolean {
+    fun deleteEntryType(id: String): Boolean = locked {
         if (exists("SELECT 1 FROM entry_type_logs WHERE entry_type_id = ? LIMIT 1", id)) return false
         write { db.delete("entry_types", "id = ? AND is_built_in = 0", arrayOf(id)) }
         return true
@@ -219,7 +232,7 @@ class Diary(context: Context) {
     // ─── Triggers (Me) ────────────────────────────────────────────────────────
 
     /** Rename or regroup; a renamed built-in becomes the user's own, so it is no longer translated. False when the name is taken. */
-    fun updateTrigger(id: String, name: String, category: String): Boolean {
+    fun updateTrigger(id: String, name: String, category: String): Boolean = locked {
         val current = triggers().firstOrNull { it.id == id } ?: return false
         val renamed = name != current.name
         if (renamed && exists("SELECT 1 FROM triggers WHERE name = ?", name)) return false
@@ -235,7 +248,7 @@ class Diary(context: Context) {
     fun restoreTrigger(id: String) = write { db.update("triggers", ContentValues().apply { put("hidden", 0) }, "id = ?", arrayOf(id)) }
 
     /** Built-in triggers and triggers used on any day are only hidden, so history keeps them; unused own ones are removed. */
-    fun deleteTrigger(id: String) {
+    fun deleteTrigger(id: String) = locked {
         val trigger = triggers().firstOrNull { it.id == id } ?: return
         val used = exists("SELECT 1 FROM entry_triggers WHERE trigger_id = ? LIMIT 1", id)
         write {
@@ -246,7 +259,7 @@ class Diary(context: Context) {
 
     // ─── Medications ──────────────────────────────────────────────────────────
 
-    fun createMedication(name: String, dosage: String?, unit: String?, startDate: String, reminderTimes: List<String>, forTypes: List<String>) {
+    fun createMedication(name: String, dosage: String?, unit: String?, startDate: String, reminderTimes: List<String>, forTypes: List<String>) = locked {
         write {
             db.insert("medications", null, ContentValues().apply {
                 put("id", uuid()); put("name", name); put("dosage", dosage); put("unit", unit); put("start_date", startDate); put("is_active", 1)
@@ -270,7 +283,7 @@ class Diary(context: Context) {
     fun deleteMedication(id: String) = write { db.delete("medications", "id = ?", arrayOf(id)) }
 
     /** A start, stop or dose change; a start or stop also moves the medication between the active and past lists. */
-    fun addMedicationChange(medicationId: String, changeType: String, changeDate: String, oldDosage: String? = null, newDosage: String? = null, reason: String? = null) {
+    fun addMedicationChange(medicationId: String, changeType: String, changeDate: String, oldDosage: String? = null, newDosage: String? = null, reason: String? = null) = locked {
         write {
             db.beginTransaction()
             try {
@@ -311,25 +324,27 @@ class Diary(context: Context) {
     }
 
 
-    fun medications(): List<Medication> =
+    fun medications(): List<Medication> = locked {
         db.rawQuery("SELECT id, name, dosage, unit, start_date, end_date, notes, is_active, reminder_times, for_types FROM medications ORDER BY is_active DESC, name", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(Medication(c.getString(0), c.getString(1), c.getStringOrNull(2), c.getStringOrNull(3), c.getString(4),
                     c.getStringOrNull(5), c.getStringOrNull(6), c.getInt(7) != 0, Json.parseStringList(c.getStringOrNull(8)), Json.parseStringList(c.getStringOrNull(9))))
             }
         }
+    }
 
-    fun medicationChanges(): List<MedicationChange> =
+    fun medicationChanges(): List<MedicationChange> = locked {
         db.rawQuery("SELECT id, medication_id, change_type, old_dosage, new_dosage, change_date, reason, notes FROM medication_changes ORDER BY change_date DESC", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(MedicationChange(c.getString(0), c.getStringOrNull(1), c.getString(2), c.getStringOrNull(3), c.getStringOrNull(4),
                     c.getString(5), c.getStringOrNull(6), c.getStringOrNull(7)))
             }
         }
+    }
 
     // ─── Weather ──────────────────────────────────────────────────────────────
 
-    fun weatherBetween(from: String, to: String): List<Weather> =
+    fun weatherBetween(from: String, to: String): List<Weather> = locked {
         db.rawQuery(
             """SELECT date, temperature_c, air_pressure_hpa, pressure_delta_hpa, weather_condition, uv_index,
                pollen_alder, pollen_birch, pollen_grass, pollen_mugwort, pollen_olive, pollen_ragweed
@@ -342,9 +357,10 @@ class Diary(context: Context) {
                 }
             }
         }
+    }
 
     /** Stored rows with what decides whether to fetch again: date to (lat, lon, fetched_at). */
-    fun weatherRows(dates: Collection<String>): Map<String, Triple<Double?, Double?, String>> {
+    fun weatherRows(dates: Collection<String>): Map<String, Triple<Double?, Double?, String>> = locked {
         if (dates.isEmpty()) return emptyMap()
         val marks = dates.joinToString(",") { "?" }
         return db.rawQuery("SELECT date, lat, lon, fetched_at FROM environmental_data WHERE date IN ($marks)", dates.toTypedArray()).use { c ->
@@ -353,7 +369,7 @@ class Diary(context: Context) {
     }
 
     /** The day's own place (set while travelling), by date. */
-    fun dayPlaces(dates: Collection<String>): Map<String, Pair<Double, Double>> {
+    fun dayPlaces(dates: Collection<String>): Map<String, Pair<Double, Double>> = locked {
         if (dates.isEmpty()) return emptyMap()
         val marks = dates.joinToString(",") { "?" }
         return db.rawQuery("SELECT date, location_lat, location_lon FROM entries WHERE location_lat IS NOT NULL AND location_lon IS NOT NULL AND date IN ($marks)",
@@ -373,7 +389,7 @@ class Diary(context: Context) {
     }
 
     /** Where a day was spent when away; null goes back to home. source: auto or manual. */
-    fun setDayPlace(date: String, lat: Double?, lon: Double?, name: String?, source: String?) {
+    fun setDayPlace(date: String, lat: Double?, lon: Double?, name: String?, source: String?) = locked {
         val id = ensureEntry(date)
         write {
             db.execSQL("UPDATE entries SET location_lat = ?, location_lon = ?, location_name = ?, location_source = ?, updated_at = datetime('now') WHERE id = ?",
@@ -384,7 +400,7 @@ class Diary(context: Context) {
     // ─── Backup ───────────────────────────────────────────────────────────────
 
     /** The whole diary as one SQLite file; the write lock keeps a write from landing halfway through the copy. */
-    fun exportTo(out: java.io.OutputStream) {
+    fun exportTo(out: java.io.OutputStream) = locked {
         db.beginTransaction()
         try {
             file.inputStream().use { it.copyTo(out) }
@@ -428,12 +444,12 @@ class Diary(context: Context) {
         } catch (e: Exception) {
             candidate.delete(); throw BackupError("This file is not a readable SQLite database")
         }
-        synchronized(this) {
-            db.close()
-            File(file.path + "-journal").delete()
+        locked {
+            opened?.close()
+            opened = null
+            for (suffix in listOf("-journal", "-wal", "-shm")) File(file.path + suffix).delete()
             candidate.copyTo(file, overwrite = true)
             candidate.delete()
-            db = open(file)
         }
         changed()
         return days
@@ -443,8 +459,10 @@ class Diary(context: Context) {
 
     private fun exists(sql: String, vararg args: String): Boolean = db.rawQuery(sql, args).use { it.moveToFirst() }
 
+    private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
+
     private inline fun write(block: () -> Unit) {
-        block()
+        synchronized(lock, block)
         changed()
     }
 
@@ -455,8 +473,11 @@ class Diary(context: Context) {
 
         fun open(file: File): SQLiteDatabase {
             val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+            // One file, no write-ahead log: a backup is then a plain copy of it.
+            db.disableWriteAheadLogging()
             db.setForeignKeyConstraintsEnabled(true)
-            Schema.apply(db)
+            // Tables and columns only need checking until the native app has adopted the file once.
+            if (db.version != Schema.VERSION) Schema.apply(db)
             Seed.run(db)
             return db
         }

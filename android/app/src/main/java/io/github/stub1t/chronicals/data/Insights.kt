@@ -199,11 +199,14 @@ object Insights {
         return Rates(exposed, unexposed, a, withRate, withoutRate, ratio, greater, less)
     }
 
-    /** Rates for one exposure: true, false, or null when unknown (left out). With lag 1 it is read from the day before. */
-    private fun exposureRates(diary: Map<String, DayRecord>, typeId: String, from: String, to: String, exposure: (String) -> Boolean?, lag: Int): Rates {
+    /**
+     * Rates for one exposure: true, false, or null when unknown (left out). [days] are the tracked days and
+     * [readFrom] the day each is read from (itself, or the day before for lag 1), worked out once per analysis.
+     */
+    private fun exposureRates(diary: Map<String, DayRecord>, typeId: String, days: List<String>, readFrom: List<String>, exposure: (String) -> Boolean?): Rates {
         var a = 0; var b = 0; var c = 0; var d = 0
-        for (date in trackedDays(diary, from, to)) {
-            val exposed = exposure(if (lag == 1) addDays(date, -1) else date) ?: continue
+        for ((i, date) in days.withIndex()) {
+            val exposed = exposure(readFrom[i]) ?: continue
             val symptom = diary[date]!!.types.contains(typeId)
             if (exposed) { if (symptom) a++ else b++ } else { if (symptom) c++ else d++ }
         }
@@ -264,9 +267,11 @@ object Insights {
         }
 
         class Candidate(val key: String, val kind: String, val up: Boolean, val enough: Boolean, val lag: Int, val rates: Rates, val p: Double)
+        val days = trackedDays(diary, from, to)
+        val dayBefore = days.map { addDays(it, -1) }
         val candidates = sources.map { (key, kind, exposure) ->
-            val same = exposureRates(diary, typeId, from, to, exposure, 0)
-            val before = exposureRates(diary, typeId, from, to, exposure, 1)
+            val same = exposureRates(diary, typeId, days, days, exposure)
+            val before = exposureRates(diary, typeId, days, dayBefore, exposure)
             val (lag, best) = if (min(same.greater, same.less) <= min(before.greater, before.less)) 0 to same else 1 to before
             val up = best.ratio >= 1
             Candidate(key, kind, up, best.exposedDays >= MIN_EXPOSED_DAYS && best.unexposedDays >= MIN_EXPOSED_DAYS, lag, best,

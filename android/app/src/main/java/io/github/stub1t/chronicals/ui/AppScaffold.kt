@@ -85,6 +85,7 @@ fun AppScaffold(
     openLog: OpenLog?,
     onLogOpened: () -> Unit,
     importUri: android.net.Uri?,
+    importName: String,
     onImport: (android.net.Uri) -> Unit,
     onImportCancelled: () -> Unit,
 ) {
@@ -94,15 +95,21 @@ fun AppScaffold(
     // One for Me and its pages, so they share what they loaded.
     val meVm: MeViewModel = viewModel { MeViewModel(diary) }
     // The introduction runs once, and only for an empty diary: an update from the old app or a restored backup skips it.
-    var welcome by remember { mutableStateOf(false) }
+    // null while unknown: nothing is drawn for those few milliseconds, so Today does not flash before the introduction.
+    var welcome by remember { mutableStateOf(if (settings.onboarded) false else null) }
     LaunchedEffect(Unit) {
-        if (settings.onboarded) return@LaunchedEffect
+        if (welcome != null) return@LaunchedEffect
         val empty = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { diary.countEntries() == 0 && diary.profile().displayName.isNullOrBlank() }
-        if (empty) welcome = true else settings.onboarded = true
+        if (!empty) settings.onboarded = true
+        welcome = empty
     }
-    if (welcome) {
-        WelcomeScreen(meVm, settings, meActions, placeSearch) { welcome = false }
-        return
+    when (welcome) {
+        null -> return
+        true -> {
+            WelcomeScreen(meVm, settings, meActions, placeSearch) { welcome = false }
+            return
+        }
+        false -> Unit
     }
     val current by nav.currentBackStackEntryAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -170,7 +177,7 @@ fun AppScaffold(
             navigation(startDestination = "me/main", route = Tab.Me.route) {
                 composable("me/main") { MeScreen(meVm, settings, meActions) { nav.navigate(it) } }
                 composable("me/profile") { ProfilePage(meVm, onBack = { nav.popBackStack() }, placeSearch = placeSearch) }
-                composable("me/medications") { MedicationsPage(meVm, onBack = { nav.popBackStack() }) }
+                composable("me/medications") { MedicationsPage(meVm, onBack = { nav.popBackStack() }, requestNotifications = meActions.requestNotifications) }
                 composable("me/entry-types") { EntryTypesPage(meVm, onBack = { nav.popBackStack() }) }
                 composable("me/triggers") { TriggersPage(meVm, onBack = { nav.popBackStack() }) }
                 composable("welcome") { WelcomeScreen(meVm, settings, meActions, placeSearch) { nav.popBackStack() } }
@@ -178,9 +185,8 @@ fun AppScaffold(
         }
     } }
     importUri?.let { uri ->
-        val name = remember(uri) { uri.lastPathSegment?.substringAfterLast('/') ?: "" }
         AlertDialog(onDismissRequest = onImportCancelled,
-            text = { Text(stringResource(R.string.settings_import_confirm, name)) },
+            text = { Text(stringResource(R.string.settings_import_confirm, importName)) },
             confirmButton = { TextButton(onClick = { onImport(uri) }) { Text(stringResource(R.string.settings_import)) } },
             dismissButton = { TextButton(onClick = onImportCancelled) { Text(stringResource(R.string.cancel)) } })
     }

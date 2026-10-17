@@ -23,7 +23,7 @@ class RangeViewModel(private val diary: Diary, initial: Pair<LocalDate, LocalDat
 
     val state: StateFlow<RangeState> = combine(range, diary.changes) { (from, to), _ ->
         RangeState(true, diary.entryTypes().associateBy { it.id }, diary.entriesBetween(from.toString(), to.toString()).associateBy { it.date })
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, RangeState())
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RangeState())
 
     companion object {
         fun month(m: YearMonth) = m.atDay(1) to m.atEndOfMonth()

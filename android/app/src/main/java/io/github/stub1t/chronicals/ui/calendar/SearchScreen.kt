@@ -71,8 +71,10 @@ fun SearchScreen(diary: Diary, onBack: () -> Unit, openDay: (LocalDate) -> Unit)
     val state by vm.state.collectAsStateWithLifecycle()
     val names = state.types.mapValues { it.value.name }
     val active = query.isNotBlank() || typeId != null
-    val results = if (!active) emptyList() else state.entries.values
-        .filter { Search.matches(it, query, typeId, names, ::localize) }.sortedByDescending { it.date }
+    // Each day's searchable text once per load, not on every key press.
+    val texts = remember(state) { state.entries.values.associateWith { Search.text(it, names, ::localize) } }
+    val words = Search.words(query)
+    val results = if (!active) emptyList() else texts.filter { (entry, text) -> Search.matches(entry, text, words, typeId) }.keys.sortedByDescending { it.date }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val dayFormat = DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMMyyyy"))

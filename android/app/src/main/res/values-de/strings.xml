@@ -446,7 +446,7 @@
     </plurals>
     <string name="settings_reminder_ongoing_note">Wenn du etwas als \"Hält noch an\" einträgst, fragt die App nach dieser Zeit, ob es vorbei ist, damit du das Ende eintragen kannst.</string>
     <string name="settings_auto_location">Ort unterwegs automatisch erkennen</string>
-    <string name="settings_auto_location_note">Einmal am Tag schaut die App, wo du ungefähr bist. Mehr als 25 km von zuhause entfernt nimmt sie für diesen Tag Wetter und Pollen von dort.</string>
+    <string name="settings_auto_location_note">Wenn du die App öffnest, höchstens einmal pro Stunde, schaut sie, wo du ungefähr bist. Mehr als 25 km von zuhause entfernt nimmt sie für diesen Tag Wetter und Pollen von dort.</string>
     <string name="settings_reminder_time">Uhrzeit</string>
     <string name="settings_reminder_denied">Benachrichtigungen sind blockiert. Erlaube sie für Chronicals in den Android-Einstellungen.</string>
     <string name="reminder_daily_title">Chronicals</string>

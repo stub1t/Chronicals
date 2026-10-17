@@ -31,11 +31,14 @@ object Search {
     }
 
     /** The entry has a log of [typeId] (when given) and its text contains every word of [query]. */
-    fun matches(entry: Entry, query: String, typeId: String?, typeNames: Map<String, String>, translate: (String) -> String): Boolean {
+    fun matches(entry: Entry, query: String, typeId: String?, typeNames: Map<String, String>, translate: (String) -> String): Boolean =
+        matches(entry, text(entry, typeNames, translate), words(query), typeId)
+
+    fun words(query: String): List<String> = normalize(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /** The same with the entry's [text] built once (see [text]), for searching as you type. */
+    fun matches(entry: Entry, text: String, words: List<String>, typeId: String?): Boolean {
         if (typeId != null && entry.logs.none { it.entryTypeId == typeId }) return false
-        val words = normalize(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return true
-        val text = text(entry, typeNames, translate)
         return words.all { it in text }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.stub1t.chronicals.R
 import io.github.stub1t.chronicals.data.Insights
 import io.github.stub1t.chronicals.platform.PhoneLocation
@@ -85,6 +86,7 @@ fun WeatherCard(state: DayState, vm: DayViewModel, openSettings: () -> Unit) {
     val home = if (profile.locationLat != null && profile.locationLon != null) profile.locationLat to profile.locationLon else null
     val place = own ?: home
     LaunchedEffect(profile.weatherEnabled, place) { if (profile.weatherEnabled && place != null) vm.loadWeather() }
+    val loading by vm.weatherLoading.collectAsStateWithLifecycle()
 
     val shape = RoundedCornerShape(18.dp)
     when {
@@ -150,7 +152,7 @@ fun WeatherCard(state: DayState, vm: DayViewModel, openSettings: () -> Unit) {
                                     modifier = Modifier.background(c.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
                             }
                         }
-                    } else Text(stringResource(R.string.today_weather_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (!loading) Text(stringResource(R.string.today_weather_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (bigDrop) Text(stringResource(R.string.today_pressure_drop), style = MaterialTheme.typography.bodySmall, color = Warn, modifier = Modifier.padding(top = 6.dp))

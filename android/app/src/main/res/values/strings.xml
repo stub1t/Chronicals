@@ -447,7 +447,7 @@
     </plurals>
     <string name="settings_reminder_ongoing_note">If you log something as still going, the app asks after this time whether it is over, so you can enter the end.</string>
     <string name="settings_auto_location">Use my location when away</string>
-    <string name="settings_auto_location_note">Once a day, the app checks roughly where you are. More than 25 km from home, that day uses the weather and pollen of where you are.</string>
+    <string name="settings_auto_location_note">When you open the app, at most once an hour, it checks roughly where you are. More than 25 km from home, that day uses the weather and pollen of where you are.</string>
     <string name="settings_reminder_time">Time</string>
     <string name="settings_reminder_denied">Notifications are blocked. Allow them for Chronicals in the Android settings.</string>
     <string name="reminder_daily_title">Chronicals</string>
