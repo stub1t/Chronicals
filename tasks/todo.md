@@ -316,3 +316,4 @@ Found by reading every file, Android lint and the compiler warnings. Fixed unles
 ### Review
 
 - 38 unit tests pass, debug and staging build, lint has no errors. The staging APK keeps every string the report looks up by name.
+- On the emulator (staging build, PIN set): turning on the app lock opens the system prompt with no crash and switches the lock on; turning the phone afterwards keeps the app unlocked. Not checked here: a fingerprint, Android 9, blood sugar units in the report, the place permission prompt.
