@@ -62,6 +62,7 @@ import io.github.stub1t.chronicals.R
 import io.github.stub1t.chronicals.data.Medication
 import io.github.stub1t.chronicals.data.Times
 import io.github.stub1t.chronicals.ui.EntryIcon
+import io.github.stub1t.chronicals.ui.clockTime
 import io.github.stub1t.chronicals.ui.LocalSnackbar
 import io.github.stub1t.chronicals.ui.day.Label
 import io.github.stub1t.chronicals.ui.day.TimeDialog
@@ -84,6 +85,7 @@ private fun date(d: String) = LocalDate.parse(d).format(DateTimeFormatter.ofPatt
 @Composable
 fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit, requestNotifications: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var editing by remember { mutableStateOf<Medication?>(null) }
     var editOpen by remember { mutableStateOf(false) }
     var doseMed by remember { mutableStateOf<Medication?>(null) }
@@ -112,7 +114,7 @@ fun MedicationsPage(vm: MeViewModel, onBack: () -> Unit, requestNotifications: (
                     modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp))
             }
             if (med.reminderTimes.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Notifications, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text(med.reminderTimes.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                Icon(Icons.Outlined.Notifications, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text(med.reminderTimes.joinToString(" · ") { clockTime(context, it) }, style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { doseMed = med }) { Text(stringResource(R.string.medications_change_dose)) }
@@ -204,7 +206,7 @@ private fun MedicationSheet(vm: MeViewModel, editing: Medication?, requestNotifi
             OutlinedButton(onClick = { pickDate = true }) { Text(date(start)) }
             Label(stringResource(R.string.medications_reminders))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (time in reminders) InputChip(false, { reminders = reminders - time }, { Text(time) },
+                for (time in reminders) InputChip(false, { reminders = reminders - time }, { Text(clockTime(context, time)) },
                     trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.medications_remove_reminder), Modifier.size(14.dp)) })
                 InputChip(false, { pickTime = true }, { Text(stringResource(R.string.medications_add_reminder)) }, leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(16.dp)) })
             }

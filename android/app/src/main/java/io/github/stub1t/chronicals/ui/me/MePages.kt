@@ -355,7 +355,7 @@ fun EntryTypeSheet(diary: io.github.stub1t.chronicals.data.Diary, editing: Entry
                         val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             val d = diary
                             when {
-                                builtIn -> { d.setExtraOptions(editing!!.id, extra); editing.id }
+                                builtIn -> { d.setExtraOptions(editing.id, extra); editing.id }
                                 editing != null -> if (d.updateEntryType(editing.id, typed, icon, color, editingSchema(editing))) {
                                     d.setExtraOptions(editing.id, extra); editing.id } else null
                                 else -> d.createEntryType(typed, icon, color, kind, schemaFor(kind))
@@ -365,7 +365,7 @@ fun EntryTypeSheet(diary: io.github.stub1t.chronicals.data.Diary, editing: Entry
                         else {
                             onClose()
                             if (editing == null) onCreated(ok)
-                            snackbar.showSnackbar(context.getString(R.string.log_saved, if (builtIn) localize(editing!!.name) else typed))
+                            snackbar.showSnackbar(context.getString(R.string.log_saved, if (builtIn) localize(editing.name) else typed))
                         }
                     }
                 }) { Text(stringResource(R.string.save)) }

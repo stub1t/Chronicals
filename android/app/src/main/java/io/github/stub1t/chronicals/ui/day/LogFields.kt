@@ -238,7 +238,8 @@ private fun NumberField(field: Field, values: Map<String, Any?>, onChange: (Stri
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("units", Context.MODE_PRIVATE) }
     val unit = values["${field.key}_unit"] as? String ?: prefs.getString(field.key, null) ?: field.units.firstOrNull()
-    var text by remember { mutableStateOf(values[field.key]?.let { (it as? Number)?.let { n -> io.github.stub1t.chronicals.ui.number(n.toDouble()) } ?: it.toString() } ?: "") }
+    // No thousands separator: "1,500" would read back as 1.5.
+    var text by remember { mutableStateOf(values[field.key]?.let { (it as? Number)?.let { n -> plainNumber(n.toDouble()) } ?: it.toString() } ?: "") }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = text,
@@ -246,6 +247,8 @@ private fun NumberField(field: Field, values: Map<String, Any?>, onChange: (Stri
                 text = typed
                 val parsed = typed.replace(',', '.').toDoubleOrNull()
                 onChange(field.key, parsed?.let { if (it % 1.0 == 0.0) it.toLong() else it })
+                // The unit shown is the unit saved, so a reading keeps its meaning when the remembered unit changes later.
+                if (parsed != null && unit != null && values["${field.key}_unit"] == null) onChange("${field.key}_unit", unit)
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
@@ -261,3 +264,7 @@ private fun NumberField(field: Field, values: Map<String, Any?>, onChange: (Stri
         }
     }
 }
+
+/** A number as typed in the phone's decimal mark, without grouping. */
+private fun plainNumber(value: Double): String =
+    java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 3; isGroupingUsed = false }.format(value)

@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +51,7 @@ import io.github.stub1t.chronicals.BuildConfig
 import io.github.stub1t.chronicals.R
 import io.github.stub1t.chronicals.data.Reminders
 import io.github.stub1t.chronicals.data.Settings
+import io.github.stub1t.chronicals.ui.clockTime
 import io.github.stub1t.chronicals.ui.day.TimeDialog
 import java.time.LocalTime
 
@@ -71,7 +71,7 @@ class MeActions(
     val openLanguage: () -> Unit,
 )
 
-/** */
+/** Profile, health lists and the app's settings. */
 @Composable
 fun MeScreen(vm: MeViewModel, settings: Settings, actions: MeActions, open: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -84,6 +84,7 @@ fun MeScreen(vm: MeViewModel, settings: Settings, actions: MeActions, open: (Str
     var appLockMessage by remember { mutableStateOf<String?>(null) }
     var pickTime by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
+    val context = LocalContext.current
     val profile = state.profile
 
     fun updateReminders(next: Reminders) = actions.applyReminders(next) { granted -> reminderDenied = next.daily && !granted }
@@ -122,8 +123,10 @@ fun MeScreen(vm: MeViewModel, settings: Settings, actions: MeActions, open: (Str
             MenuRow(Icons.Outlined.Category, Color(0xFF5B8DEF), stringResource(R.string.settings_entry_types),
                 pluralStringResource(R.plurals.me_types_count, state.types.size, state.types.size.toString()) +
                     (if (hidden > 0) " · " + pluralStringResource(R.plurals.me_types_hidden, hidden, hidden.toString()) else "")) { open("me/entry-types") }
+            // Deleted triggers stay in the table for past days; they are not counted.
+            val triggers = state.triggers.count { !it.hidden }
             MenuRow(Icons.Outlined.Bolt, Color(0xFFE3A13B), stringResource(R.string.settings_triggers),
-                pluralStringResource(R.plurals.me_triggers_count, state.triggers.size, state.triggers.size.toString())) { open("me/triggers") }
+                pluralStringResource(R.plurals.me_triggers_count, triggers, triggers.toString())) { open("me/triggers") }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,9 +150,9 @@ fun MeScreen(vm: MeViewModel, settings: Settings, actions: MeActions, open: (Str
 
         Group(stringResource(R.string.me_app)) {
             Toggle(Icons.Outlined.Notifications, Color(0xFF7462E8), stringResource(R.string.settings_reminder_daily),
-                if (reminders.daily) stringResource(R.string.me_reminder_at, reminders.time) else null, reminders.daily) { updateReminders(reminders.copy(daily = it)) }
+                if (reminders.daily) stringResource(R.string.me_reminder_at, clockTime(context, reminders.time)) else null, reminders.daily) { updateReminders(reminders.copy(daily = it)) }
             if (reminders.daily) Sub {
-                OutlinedButton(onClick = { pickTime = true }) { Text(stringResource(R.string.settings_reminder_time) + ": " + reminders.time) }
+                OutlinedButton(onClick = { pickTime = true }) { Text(stringResource(R.string.settings_reminder_time) + ": " + clockTime(context, reminders.time)) }
                 Hint(stringResource(R.string.settings_reminder_daily_note))
                 if (reminderDenied) Text(stringResource(R.string.settings_reminder_denied), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -268,7 +271,3 @@ private fun Toggle(icon: ImageVector, color: Color, label: String, description: 
         Switch(checked, onChange)
     }
 }
-
-@Suppress("unused")
-@Composable
-private fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

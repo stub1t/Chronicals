@@ -67,9 +67,9 @@ private fun greeting(name: String?): String {
     }
     val named = !name.isNullOrBlank()
     return when (part) {
-        0 -> if (named) stringResource(R.string.today_greeting_night_name, name!!) else stringResource(R.string.today_greeting_night)
-        1 -> if (named) stringResource(R.string.today_greeting_morning_name, name!!) else stringResource(R.string.today_greeting_morning)
-        2 -> if (named) stringResource(R.string.today_greeting_afternoon_name, name!!) else stringResource(R.string.today_greeting_afternoon)
-        else -> if (named) stringResource(R.string.today_greeting_evening_name, name!!) else stringResource(R.string.today_greeting_evening)
+        0 -> if (named) stringResource(R.string.today_greeting_night_name, name) else stringResource(R.string.today_greeting_night)
+        1 -> if (named) stringResource(R.string.today_greeting_morning_name, name) else stringResource(R.string.today_greeting_morning)
+        2 -> if (named) stringResource(R.string.today_greeting_afternoon_name, name) else stringResource(R.string.today_greeting_afternoon)
+        else -> if (named) stringResource(R.string.today_greeting_evening_name, name) else stringResource(R.string.today_greeting_evening)
     }
 }

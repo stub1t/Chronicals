@@ -136,7 +136,11 @@ fun MealsScreen(diary: Diary) {
                         sheetPreset = null
                         scope.launch { snackbar.showSnackbar(context.getString(R.string.log_saved, localize(mealType.name))) }
                     },
-                    onDelete = { sheetLog?.let { log -> vm.write { deleteLog(log.id) } }; sheetPreset = null },
+                    onDelete = {
+                        sheetLog?.let { log -> vm.write { deleteLog(log.id) } }
+                        sheetPreset = null
+                        scope.launch { snackbar.showSnackbar(context.getString(R.string.log_deleted)) }
+                    },
                     onAddOption = { key, option -> vm.write { addOption(mealType, key, option) } },
                     onDismiss = { sheetPreset = null },
                 )

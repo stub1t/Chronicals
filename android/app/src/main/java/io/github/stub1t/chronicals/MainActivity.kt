@@ -43,6 +43,9 @@ import java.time.LocalDate
 private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
 private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
+private const val KEY_LOCKED = "locked"
+private const val KEY_HIDDEN_AT = "hidden-at"
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ChronicalsApp
     private var locked by mutableStateOf(false)
@@ -71,9 +74,12 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        locked = app.settings.appLock.value
+        // A rotation or a new phone theme recreates the activity: it keeps its lock state instead of asking again.
+        locked = savedInstanceState?.getBoolean(KEY_LOCKED) ?: app.settings.appLock.value
+        hiddenAt = savedInstanceState?.getLong(KEY_HIDDEN_AT) ?: 0L
         applySecure()
-        handle(intent)
+        // The intent of a recreated activity was handled the first time; a rotation must not open the log again.
+        if (savedInstanceState == null) handle(intent)
         val actions = MeActions(
             applyReminders = { next, done ->
                 app.settings.setReminders(next)
@@ -136,6 +142,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_LOCKED, locked)
+        outState.putLong(KEY_HIDDEN_AT, hiddenAt)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -191,10 +203,10 @@ class MainActivity : ComponentActivity() {
         val message = withContext(Dispatchers.IO) {
             try {
                 contentResolver.openOutputStream(uri)!!.use { app.diary.exportTo(it) }
-                null
+                getString(R.string.settings_export_done)
             } catch (e: Exception) { getString(R.string.settings_export_failed, e.message ?: "") }
         }
-        message?.let { app.showMessage(it) }
+        app.showMessage(message)
     }
 
     /** The file name the picker shows, for the confirmation. */
@@ -209,7 +221,7 @@ class MainActivity : ComponentActivity() {
             val message = withContext(Dispatchers.IO) {
                 try {
                     val days = app.diary.restoreFrom(contentResolver.openInputStream(uri)!!)
-                    getString(R.string.settings_import_done, days.toString()).substringBefore(". ") + "."
+                    getString(R.string.settings_import_done, days.toString())
                 } catch (e: Exception) { getString(R.string.settings_import_failed, e.message ?: "") }
             }
             app.showMessage(message)

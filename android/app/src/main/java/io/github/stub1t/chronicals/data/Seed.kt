@@ -3,7 +3,7 @@ package io.github.stub1t.chronicals.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 
-/** Built-in types, triggers and the profile row, plus upgrades of older diaries.ts. */
+/** Built-in types, triggers and the profile row, plus upgrades of older diaries. */
 object Seed {
     fun run(db: SQLiteDatabase) {
         db.beginTransaction()

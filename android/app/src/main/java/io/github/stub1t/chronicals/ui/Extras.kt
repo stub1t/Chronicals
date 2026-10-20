@@ -1,6 +1,9 @@
 package io.github.stub1t.chronicals.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +66,11 @@ fun PlaceSearch(diary: Diary) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<WeatherSource.Place>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    fun search() {
+        if (text.isBlank()) return
+        scope.launch { results = withContext(Dispatchers.IO) { WeatherSource.search(diary, text) }; searched = true }
+    }
     var home by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) { home = withContext(Dispatchers.IO) { diary.profile().locationName } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -71,13 +79,13 @@ fun PlaceSearch(diary: Diary) {
                 trailingContent = { TextButton(onClick = { scope.launch(Dispatchers.IO) { diary.setHome(null, null, null) }; home = null }) { Text(stringResource(R.string.profile_location_clear)) } })
         }
         Text(stringResource(R.string.profile_location_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(text, { if (it.length <= 120) text = it }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(text, { if (it.length <= 120) { text = it; searched = false } }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text(stringResource(R.string.profile_location_search)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
             trailingIcon = {
-                TextButton(onClick = { scope.launch { results = withContext(Dispatchers.IO) { WeatherSource.search(diary, text) } } }) {
-                    Icon(Icons.Outlined.Search, stringResource(R.string.profile_location_search_button))
-                }
+                TextButton(onClick = ::search) { Icon(Icons.Outlined.Search, stringResource(R.string.profile_location_search_button)) }
             })
+        if (searched && results.isEmpty()) Text(stringResource(R.string.place_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         for (place in results) ListItem(
             headlineContent = { Text(place.name.substringBefore(",")) },
             supportingContent = { Text(place.name.substringAfter(", ", "")) },

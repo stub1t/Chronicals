@@ -166,13 +166,18 @@ fun ReportScreen(diary: Diary, onBack: () -> Unit) {
 }
 
 // The WebView only lays out the report for printing and loads nothing from the internet. It is kept
-// until the next report, since the print dialog reads from it while it is open.
+// until the next report, since the print dialog reads from it while it is open; then it is destroyed.
+@android.annotation.SuppressLint("StaticFieldLeak")
 private var printing: WebView? = null
 
 /** The report through the system print dialog, which also offers "Save as PDF". */
 private fun print(context: Context, html: String, name: String, onFailed: () -> Unit) {
+    printing?.destroy()
     val web = WebView(context)
     web.settings.javaScriptEnabled = false
+    web.settings.blockNetworkLoads = true
+    web.settings.allowFileAccess = false
+    web.settings.allowContentAccess = false
     web.webViewClient = object : WebViewClient() {
         // A crashed renderer would otherwise take the whole app with it (Android 8+; older ones end the app).
         @androidx.annotation.RequiresApi(26)

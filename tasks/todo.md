@@ -262,3 +262,57 @@ Goal: Android only, rebuilt in Kotlin with Jetpack Compose so tabs switch instan
 ### Review
 
 - 37 unit tests pass. On the emulator: a fresh install, two triggers tapped at once on an empty day give one entry, the note saves, the trigger sheet scrolls to the new-trigger field, dark app theme on a light phone keeps the status bar readable.
+
+## Bug hunt (2026-10-20)
+
+Found by reading every file, Android lint and the compiler warnings. Fixed unless marked otherwise.
+
+### Bugs
+
+- [x] App lock crashed the app on Android 9 and newer: the manifest lacked `USE_BIOMETRIC`, so the fingerprint prompt threw a SecurityException the moment the lock was turned on or asked for
+- [x] App lock crashed on Android 9 (API 28): `setDeviceCredentialAllowed` only exists from Android 10; Android 9 now uses the screen-lock confirmation like 7 and 8. A prompt that fails to open falls back to the screen lock too
+- [x] Turning the phone, or a change of the phone's dark mode, locked the app again and asked to unlock: the lock state is now kept across the activity being recreated (and after the system ends the app in the background, the one-minute rule still applies)
+- [x] After opening a "still there?" notification, turning the phone opened the log sheet again: the notification is only handled once
+- [x] Blood sugar reading: the unit shown was only saved when tapped, so a reading in the remembered unit was stored without one (the report showed no unit, and a later change of the remembered unit changed how old readings look). Numbers over 999 were shown with a thousands separator and read back wrong ("1,500" became 1.5)
+- [x] A reminder time that is not HH:MM (from an old or edited backup) ended the reminder planning: the receiver thread crashed the app in the background and reminders stopped following changes until the next start
+- [x] Reminders stayed on the old time zone after travelling until something else replanned them; they now replan on time zone, clock and language changes
+- [x] A stored time with an offset or no zone (hand-edited backup) crashed every screen showing it; times are now read leniently
+- [x] Restore copied the backup over the diary in place: a full storage halfway would leave a broken diary. It now replaces the file with one rename, and stops reading a picked file once it passes 50 MB instead of copying all of it first
+- [x] Place sheet "Here": without the location permission it only said the place was not found; it now asks for the permission. Messages inside the sheet were shown as snackbars hidden behind it
+- [x] Place search: Enter on the keyboard did nothing, and an empty result showed nothing at all
+- [x] Me showed deleted triggers in the trigger count
+- [x] Reminder times (daily and medication) ignored the 12-hour setting
+- [x] Saving a backup gave no confirmation; the import message cut its own text at the first ". "
+- [x] Printing the report kept every WebView it ever made (and the activity with it); it now destroys the last one and blocks network and file access in it
+- [x] Deleting a meal showed no confirmation (Today did)
+- [x] Leftovers from the web app: 159 unused strings (en and de), "diaries.ts." and "Day search.ts." in comments, an invisible byte-order mark in Report.kt, unused code (`triggerUse`, `Divider`), two `return`s that become errors in Kotlin 2.5, needless `!!` and casts
+
+### Known, not fixed
+
+- A permission dialog open while the phone is turned loses its answer (the callback lives in the old activity); harmless, the switch stays off
+- Place search treats "offline" like "no place found"
+- The month grid opens future days, the day page's arrow stops at today
+- Lint warnings left on purpose: Recycle (cursors are closed with `use`), UseKtx (style), VectorRaster (splash icon), localeConfig (ignored before Android 13 as intended)
+
+### Dependencies
+
+- Updated within what AGP 8.13 and SDK 36 allow: AGP 8.13.2, Kotlin 2.4.21, Gradle 8.14.6 (Kotlin 2.5 will need at least 8.14.4), Compose BOM 2026.06.01, core-ktx 1.18.0, activity-compose 1.13.0, lifecycle 2.10.0, org.json (tests) 20260814
+- Still behind, all blocked on AGP 9.1 and compileSdk 37: AGP 9.4.1, Gradle 9.8.2, Compose BOM 2026.09.00, core-ktx 1.19.1, lifecycle 2.11.0, navigation-compose 2.10.2. AGP 9 also changes the Kotlin setup (built-in Kotlin replaces the kotlin-android plugin), so it is a migration of its own; CI needs platform 37 on the runner
+- desugar_jdk_libs 2.1.5, core-splashscreen 1.2.0, material-icons-extended 1.7.8 (the last release) are current
+
+### Feature ideas
+
+- Well-being per day (1 to 5): the column, the calendar colours and the Analysis line exist, but nothing sets it
+- Notification actions: "End now" on "still there?", "Taken" on a medication reminder
+- Medication intake log (taken or skipped) and adherence in Analysis and the report
+- Launcher shortcuts and a Quick Settings tile to log a headache in one tap; a home screen widget for today
+- Automatic backups to a folder the user picks (Storage Access Framework), optionally encrypted with a passphrase
+- Ask before throwing away a log sheet with changes when it is swiped away
+- First day of the week from the phone's locale (Sunday in the US)
+- Stop a medication on a chosen date, not only today
+- Share the report PDF directly, and a doctor-friendly one-page summary
+- Repeat a meal from an earlier day
+
+### Review
+
+- 38 unit tests pass, debug and staging build, lint has no errors. The staging APK keeps every string the report looks up by name.

@@ -30,6 +30,7 @@ class ChronicalsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Medications, logs still going and the settings decide which reminders ring: plan them again after changes.
-        combine(diary.changes, settings.reminders) { _, _ -> }.debounce(500).onEach { Reminders.sync(this) }.launchIn(scope)
+        // A failed run must not end the collection, or reminders would stop following changes until the next start.
+        combine(diary.changes, settings.reminders) { _, _ -> }.debounce(500).onEach { runCatching { Reminders.sync(this) } }.launchIn(scope)
     }
 }

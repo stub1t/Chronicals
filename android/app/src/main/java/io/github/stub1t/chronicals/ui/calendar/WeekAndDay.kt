@@ -83,7 +83,7 @@ fun WeekList(start: LocalDate, state: RangeState, today: LocalDate, openDay: (Lo
                         log.intensity?.let { Text("  ${number(it)}/5", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = hexColor(type?.color, MaterialTheme.colorScheme.primary)) }
                     }
                     if (logs.isEmpty() && isTracked(entry)) Text(stringResource(R.string.calendar_day_no_symptoms), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!entry?.triggers.isNullOrEmpty()) Text(entry!!.triggers.joinToString(" · ") { localize(it.name) },
+                    if (!entry?.triggers.isNullOrEmpty()) Text(entry.triggers.joinToString(" · ") { localize(it.name) },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

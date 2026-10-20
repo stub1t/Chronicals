@@ -19,6 +19,12 @@ fun clock(context: Context, iso: String): String {
     return java.time.format.DateTimeFormatter.ofPattern(pattern).format(Times.local(iso))
 }
 
+/** A reminder time as stored ("20:00") in the chosen format; text that is no time stays as it is. */
+fun clockTime(context: Context, hhmm: String): String {
+    val t = runCatching { java.time.LocalTime.parse(hhmm) }.getOrNull() ?: return hhmm
+    return clock(context, Times.iso(Times.today().atTime(t).atZone(Times.zone()).toInstant()))
+}
+
 fun is24Hour(context: Context) = when (clockFormat) { "24" -> true; "12" -> false; else -> android.text.format.DateFormat.is24HourFormat(context) }
 
 fun number(value: Double): String = NumberFormat.getInstance().apply { maximumFractionDigits = 1 }.format(value)

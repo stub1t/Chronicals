@@ -39,11 +39,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import io.github.stub1t.chronicals.R
 import io.github.stub1t.chronicals.data.Insights
 import io.github.stub1t.chronicals.platform.PhoneLocation
 import io.github.stub1t.chronicals.platform.WeatherSource
-import io.github.stub1t.chronicals.ui.LocalSnackbar
 import io.github.stub1t.chronicals.ui.number
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -166,12 +170,31 @@ fun WeatherCard(state: DayState, vm: DayViewModel, openSettings: () -> Unit) {
 @Composable
 private fun PlaceSheet(vm: DayViewModel, homeName: String?, atHome: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
-    val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     var locating by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<WeatherSource.Place>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    // Shown in the sheet: a snackbar would sit behind it.
+    var problem by remember { mutableStateOf<String?>(null) }
     val date = vm.date.toString()
+    fun locate() {
+        if (locating) return
+        locating = true; problem = null
+        scope.launch {
+            val here = withContext(Dispatchers.IO) { PhoneLocation.current(context) }
+            locating = false
+            if (here == null) problem = context.getString(R.string.place_not_found)
+            else { vm.write { setDayPlace(date, round(here.first * 100) / 100, round(here.second * 100) / 100, null, "manual") }; onClose() }
+        }
+    }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) locate() else problem = context.getString(R.string.place_permission_denied)
+    }
+    fun search() {
+        if (text.isBlank()) return
+        scope.launch { results = withContext(Dispatchers.IO) { WeatherSource.search(vm.diary, text) }; searched = true }
+    }
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.place_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -180,20 +203,15 @@ private fun PlaceSheet(vm: DayViewModel, homeName: String?, atHome: Boolean, onC
                 vm.write { setDayPlace(date, null, null, null, null) }; onClose()
             }
             Choice(Icons.Outlined.MyLocation, stringResource(if (locating) R.string.place_locating else R.string.place_current), false) {
-                if (locating) return@Choice
-                locating = true
-                scope.launch {
-                    val here = withContext(Dispatchers.IO) { PhoneLocation.current(context) }
-                    locating = false
-                    if (here == null) snackbar.showSnackbar(context.getString(R.string.place_not_found))
-                    else { vm.write { setDayPlace(date, round(here.first * 100) / 100, round(here.second * 100) / 100, null, "manual") }; onClose() }
-                }
+                if (PhoneLocation.allowed(context)) locate() else askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
             }
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Text(stringResource(R.string.place_other), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            OutlinedTextField(text, { if (it.length <= 120) text = it }, Modifier.fillMaxWidth(), singleLine = true,
+            OutlinedTextField(text, { if (it.length <= 120) { text = it; searched = false } }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text(stringResource(R.string.profile_location_search)) },
-                trailingIcon = { TextButton(onClick = { scope.launch { results = withContext(Dispatchers.IO) { WeatherSource.search(vm.diary, text) } } }) {
-                    Icon(Icons.Outlined.Search, stringResource(R.string.profile_location_search_button)) } })
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
+                trailingIcon = { TextButton(onClick = ::search) { Icon(Icons.Outlined.Search, stringResource(R.string.profile_location_search_button)) } })
+            if (searched && results.isEmpty()) Text(stringResource(R.string.place_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             for (p in results) Choice(Icons.Outlined.Place, p.name, false) {
                 vm.write { setDayPlace(date, p.lat, p.lon, p.name, "manual") }; onClose()
             }

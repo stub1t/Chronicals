@@ -13,7 +13,10 @@ object Times {
 
     fun iso(instant: Instant): String = ISO.format(instant)
     fun isoNow(): String = iso(Instant.now())
-    fun parse(iso: String): Instant = Instant.parse(iso)
+    /** Also reads an offset ("+02:00") or no zone at all (taken as UTC), so a hand-edited backup can't break a screen. */
+    fun parse(iso: String): Instant = runCatching { Instant.parse(iso) }.getOrElse {
+        runCatching { java.time.OffsetDateTime.parse(iso).toInstant() }.getOrElse { java.time.LocalDateTime.parse(iso.removeSuffix("Z")).toInstant(ZoneOffset.UTC) }
+    }
     fun zone(): ZoneId = ZoneId.systemDefault()
     fun local(iso: String): ZonedDateTime = parse(iso).atZone(zone())
     fun today(): LocalDate = LocalDate.now(zone())

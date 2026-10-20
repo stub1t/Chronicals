@@ -49,17 +49,22 @@ object Reminders {
         val app = context.applicationContext as ChronicalsApp
         val settings = app.settings.reminders.value
         val planned = mutableListOf<Planned>()
-        fun next(time: String): Instant {
-            val t = LocalTime.parse(time)
+        // A time that does not read as HH:MM (an old or hand-edited backup) is skipped, not fatal for every other reminder.
+        fun next(time: String): Instant? {
+            val t = runCatching { LocalTime.parse(time) }.getOrNull() ?: return null
             var at = now.toLocalDate().atTime(t).atZone(now.zone)
             if (!at.isAfter(now)) at = at.plusDays(1)
             return at.toInstant()
         }
-        if (settings.daily) planned += Planned(DAILY_ID, context.getString(R.string.reminder_daily_title), context.getString(R.string.reminder_daily_body), next(settings.time), "daily")
+        if (settings.daily) next(settings.time)?.let {
+            planned += Planned(DAILY_ID, context.getString(R.string.reminder_daily_title), context.getString(R.string.reminder_daily_body), it, "daily")
+        }
         for (med in app.diary.medications().filter { it.isActive }) {
             val dosage = listOfNotNull(med.dosage, med.unit).filter { it.isNotEmpty() }.joinToString(" ")
-            for (time in med.reminderTimes) planned += Planned(idOf("${med.id}|$time"), med.name,
-                context.getString(R.string.reminder_medication_body, listOf(med.name, dosage).filter { it.isNotEmpty() }.joinToString(" ")), next(time), "medication")
+            for (time in med.reminderTimes) next(time)?.let { at ->
+                planned += Planned(idOf("${med.id}|$time"), med.name,
+                    context.getString(R.string.reminder_medication_body, listOf(med.name, dosage).filter { it.isNotEmpty() }.joinToString(" ")), at, "medication")
+            }
         }
         if (settings.ongoingHours > 0) {
             val types = app.diary.entryTypes().associateBy { it.id }
@@ -67,7 +72,7 @@ object Reminders {
             for (entry in app.diary.entriesBetween(today.minusDays(1).toString(), today.toString())) for (log in entry.logs) {
                 val category = types[log.entryTypeId]?.category
                 if (log.endTime != null || (category != "symptom" && category != "event")) continue
-                val start = Times.parse(log.startTime)
+                val start = runCatching { Times.parse(log.startTime) }.getOrNull() ?: continue
                 val at = start.plusSeconds(settings.ongoingHours * 3600L)
                 // Logs that started more than a day ago are left alone.
                 if (!at.isAfter(now.toInstant()) || now.toInstant().epochSecond - start.epochSecond > 86_400) continue
@@ -127,6 +132,8 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 if (intent.action?.startsWith("reminder-") == true) Reminders.show(context, intent)
                 Reminders.sync(context)
+            } catch (_: Exception) {
+                // An error on this thread would end the app in the background; the next start plans again.
             } finally {
                 result.finish()
             }

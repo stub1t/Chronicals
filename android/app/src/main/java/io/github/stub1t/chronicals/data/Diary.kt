@@ -22,7 +22,6 @@ import java.util.UUID
  */
 class Diary(context: Context) {
     val file = File(context.filesDir, FILE_NAME)
-    private val cache = context.cacheDir
     private val lock = Any()
     private var opened: SQLiteDatabase? = null
     /** Only touched while holding [lock]. */
@@ -248,7 +247,7 @@ class Diary(context: Context) {
     fun restoreTrigger(id: String) = write { db.update("triggers", ContentValues().apply { put("hidden", 0) }, "id = ?", arrayOf(id)) }
 
     /** Built-in triggers and triggers used on any day are only hidden, so history keeps them; unused own ones are removed. */
-    fun deleteTrigger(id: String) = locked {
+    fun deleteTrigger(id: String): Unit = locked {
         val trigger = triggers().firstOrNull { it.id == id } ?: return
         val used = exists("SELECT 1 FROM entry_triggers WHERE trigger_id = ? LIMIT 1", id)
         write {
@@ -283,7 +282,7 @@ class Diary(context: Context) {
     fun deleteMedication(id: String) = write { db.delete("medications", "id = ?", arrayOf(id)) }
 
     /** A start, stop or dose change; a start or stop also moves the medication between the active and past lists. */
-    fun addMedicationChange(medicationId: String, changeType: String, changeDate: String, oldDosage: String? = null, newDosage: String? = null, reason: String? = null) = locked {
+    fun addMedicationChange(medicationId: String, changeType: String, changeDate: String, oldDosage: String? = null, newDosage: String? = null, reason: String? = null): Unit = locked {
         write {
             db.beginTransaction()
             try {
@@ -416,10 +415,25 @@ class Diary(context: Context) {
      * how many days it has. The same checks as the Capacitor app made.
      */
     fun restoreFrom(input: java.io.InputStream): Int {
-        val candidate = File(cache, "restore.db")
-        candidate.delete()
-        input.use { src -> candidate.outputStream().use { src.copyTo(it, 64 * 1024) } }
-        if (candidate.length() > 50L * 1024 * 1024) throw BackupError("Backup file is larger than 50 MB")
+        // Next to the diary, so it can take the diary's place in one rename.
+        val candidate = File(file.parentFile, "restore.db")
+        fun discard() { for (suffix in listOf("", "-journal", "-wal", "-shm")) File(candidate.path + suffix).delete() }
+        discard()
+        // Stops reading past the limit, so a wrong pick (a video, say) does not fill the storage first.
+        val tooLarge = input.use { src ->
+            candidate.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = src.read(buffer); if (n < 0) break
+                    total += n
+                    if (total > MAX_BACKUP_BYTES) break
+                    out.write(buffer, 0, n)
+                }
+                total > MAX_BACKUP_BYTES
+            }
+        }
+        if (tooLarge) { discard(); throw BackupError("Backup file is larger than 50 MB") }
         val header = candidate.inputStream().use { it.readNBytesCompat(16) }
         if (String(header, Charsets.ISO_8859_1) != "SQLite format 3\u0000") throw BackupError("This file is not an SQLite database")
         // Files saved in WAL mode say so in header bytes 18 and 19; turned back into a plain database.
@@ -440,16 +454,20 @@ class Diary(context: Context) {
                 c.rawQuery("SELECT count(*) FROM entries", null).use { q -> q.moveToFirst(); q.getInt(0) }
             }
         } catch (e: BackupError) {
-            candidate.delete(); throw e
+            discard(); throw e
         } catch (e: Exception) {
-            candidate.delete(); throw BackupError("This file is not a readable SQLite database")
+            discard(); throw BackupError("This file is not a readable SQLite database")
         }
+        for (suffix in listOf("-journal", "-wal", "-shm")) File(candidate.path + suffix).delete()
         locked {
             opened?.close()
             opened = null
             for (suffix in listOf("-journal", "-wal", "-shm")) File(file.path + suffix).delete()
-            candidate.copyTo(file, overwrite = true)
-            candidate.delete()
+            // A rename replaces the diary in one step: a full storage or a crash halfway can't leave half a file.
+            if (!candidate.renameTo(file)) {
+                candidate.copyTo(file, overwrite = true)
+                candidate.delete()
+            }
         }
         changed()
         return days
@@ -468,6 +486,7 @@ class Diary(context: Context) {
 
     companion object {
         const val FILE_NAME = "chronicals.db"
+        private const val MAX_BACKUP_BYTES = 50L * 1024 * 1024
 
         fun uuid(): String = UUID.randomUUID().toString()
 
@@ -528,7 +547,6 @@ private fun Cursor.toEntryType(): EntryType {
             units = (config["units"] as? List<*>)?.map { it.toString() } ?: emptyList(),
         )
     }
-    @Suppress("UNCHECKED_CAST")
-    val extra = (Json.parseObject(getStringOrNull(9)) as Map<String, Any?>).mapValues { (_, v) -> (v as? List<*>)?.map { it.toString() } ?: emptyList() }
+    val extra = Json.parseObject(getStringOrNull(9)).mapValues { (_, v) -> (v as? List<*>)?.map { it.toString() } ?: emptyList() }
     return EntryType(getString(0), getString(1), getStringOrNull(2), getStringOrNull(3), fields, getString(5), getInt(6), getInt(7) != 0, getInt(8) != 0, extra)
 }

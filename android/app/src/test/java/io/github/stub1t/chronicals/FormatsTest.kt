@@ -17,6 +17,11 @@ class FormatsTest {
         assertEquals(Instant.parse("2026-10-14T06:40:00Z"), Times.parse("2026-10-14T06:40:00.000Z"))
     }
 
+    @Test fun timesWithAnOffsetOrNoZoneStillRead() {
+        assertEquals(Instant.parse("2026-10-14T06:40:00Z"), Times.parse("2026-10-14T08:40:00+02:00"))
+        assertEquals(Instant.parse("2026-10-14T06:40:00Z"), Times.parse("2026-10-14T06:40:00"))
+    }
+
     @Test fun metricValuesRoundTrip() {
         val text = """{"intensity":3,"location":"temples","side_effects":["aura","nausea"],"blood_glucose":4.5}"""
         val values = Json.parseObject(text)

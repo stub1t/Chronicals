@@ -23,8 +23,6 @@ data class MeState(
     val changes: List<MedicationChange> = emptyList(),
     val types: List<EntryType> = emptyList(),
     val triggers: List<Trigger> = emptyList(),
-    /** Days each trigger was picked on, for the trigger list. */
-    val triggerUse: Map<String, Int> = emptyMap(),
 )
 
 /** Profile, medications, entry types and triggers for Me and its pages. */

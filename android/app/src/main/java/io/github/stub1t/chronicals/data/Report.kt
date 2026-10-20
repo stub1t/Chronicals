@@ -132,7 +132,7 @@ object Report {
             if (d.entries.isEmpty()) listOf(day + listOf("", "", "", null, null, null, "", ""))
             else d.entries.map { e -> day + listOf(e.type, clock24(e.startTime), clock24(e.endTime), e.durationMinutes, e.intensity, e.intensity?.let { 5 }, e.details, e.taken) }
         }
-        return "﻿" + (listOf(headings) + rows).joinToString("\r\n") { row -> row.joinToString(separator) { cell(it, separator) } } + "\r\n"
+        return "\uFEFF" + (listOf(headings) + rows).joinToString("\r\n") { row -> row.joinToString(separator) { cell(it, separator) } } + "\r\n"
     }
 
     // ─── HTML ─────────────────────────────────────────────────────────────────

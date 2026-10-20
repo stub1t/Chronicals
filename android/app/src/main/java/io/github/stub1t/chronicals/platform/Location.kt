@@ -22,7 +22,7 @@ import kotlin.math.sqrt
 
 /**
  * The phone's rough position from Android's own LocationManager (no Google Play Services), and the
- * optional daily "where am I" for weather while travelling. Port of LocationPlugin.java and mobile/location.ts.
+ * optional daily "where am I" for weather while travelling.
  */
 object PhoneLocation {
     /** Farther than this from home counts as away. */

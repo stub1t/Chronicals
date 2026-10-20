@@ -220,7 +220,7 @@ fun DaySummary(date: LocalDate, entry: Entry?, types: Map<String, EntryType>, on
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 log.intensity?.let { Text("  ${number(it)}/5", style = MaterialTheme.typography.labelLarge, color = hexColor(type?.color, MaterialTheme.colorScheme.primary), fontWeight = FontWeight.Bold) }
             }
-            if (!entry?.triggers.isNullOrEmpty()) Text(entry!!.triggers.joinToString(" · ") { localize(it.name) },
+            if (!entry?.triggers.isNullOrEmpty()) Text(entry.triggers.joinToString(" · ") { localize(it.name) },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             entry?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             FilledTonalButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {

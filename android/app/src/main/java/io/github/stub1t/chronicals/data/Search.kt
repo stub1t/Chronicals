@@ -2,7 +2,7 @@ package io.github.stub1t.chronicals.data
 
 import java.text.Normalizer
 
-/** Day search.ts. */
+/** Finding days by the words in them. */
 object Search {
     private val DIACRITICS = Regex("\\p{Mn}+")
 

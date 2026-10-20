@@ -21,22 +21,27 @@ object AppLock {
     fun available(context: Context) = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
 
     /**
-     * Shows the prompt. Before Android 9 there is no combined prompt, so [fallback] receives the system's
-     * screen-lock confirmation to start for a result.
+     * Shows the prompt. Before Android 10 the prompt can't fall back to the screen lock, so [fallback] receives
+     * the system's screen-lock confirmation to start for a result.
      */
     @Suppress("DEPRECATION")
     fun prompt(context: Context, title: String, onResult: (Boolean) -> Unit, fallback: (Intent) -> Unit) {
-        if (Build.VERSION.SDK_INT < 28) {
+        fun screenLock() {
             val intent = context.getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent(title, null)
             if (intent == null) onResult(true) else fallback(intent)
-            return
         }
+        if (Build.VERSION.SDK_INT < 29) return screenLock()
         val builder = BiometricPrompt.Builder(context).setTitle(title)
         if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         else builder.setDeviceCredentialAllowed(true)
-        builder.build().authenticate(CancellationSignal(), ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onResult(true)
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onResult(false)
-        })
+        try {
+            builder.build().authenticate(CancellationSignal(), ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onResult(true)
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onResult(false)
+            })
+        } catch (_: RuntimeException) {
+            // A phone whose prompt refuses this combination still has its screen lock.
+            screenLock()
+        }
     }
 }
