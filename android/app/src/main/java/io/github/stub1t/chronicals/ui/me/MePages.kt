@@ -334,14 +334,19 @@ fun EntryTypeSheet(diary: io.github.stub1t.chronicals.data.Diary, editing: Entry
             }
             // Options the user added to fields (and to "Taken anything for it?") can be removed again.
             val fields = (editing?.fields.orEmpty().map { it.key to localize(it.label) } +
-                (RELIEF_KEY to stringResource(if (editing?.id == "builtin-allergy") R.string.log_relief else R.string.log_painkillers)))
+                (RELIEF_KEY to stringResource(if (editing?.id == "builtin-allergy") R.string.log_relief else R.string.log_painkillers)) +
+                extra.keys.mapNotNull { key -> io.github.stub1t.chronicals.ui.day.Relief.doseOwner(key)?.let { key to stringResource(R.string.entry_types_relief_doses, localize(it)) } })
                 .filter { (key, _) -> extra[key].orEmpty().isNotEmpty() }
             if (fields.isNotEmpty()) {
                 Label(stringResource(R.string.entry_types_own_options))
                 for ((key, label) in fields) Column {
                     Hint(label)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (option in extra[key].orEmpty()) InputChip(false, { extra = extra + (key to extra[key].orEmpty().minus(option)) }, { Text(option) },
+                        for (option in extra[key].orEmpty()) InputChip(false, {
+                            extra = extra + (key to extra[key].orEmpty().minus(option))
+                            // An own medicine takes its own doses with it.
+                            if (key == RELIEF_KEY) extra = extra - io.github.stub1t.chronicals.ui.day.Relief.doseKey(option)
+                        }, { Text(option) },
                             trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.entry_types_remove_option, option), Modifier.size(14.dp)) })
                     }
                 }

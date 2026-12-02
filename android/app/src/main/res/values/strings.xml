@@ -88,6 +88,13 @@
     <string name="log_relief">Taken anything for it?</string>
     <string name="log_painkillers">Painkillers</string>
     <string name="log_relief_placeholder">e.g. Ibuprofen</string>
+    <string name="log_relief_add">Add</string>
+    <string name="log_relief_medicine">Medicine</string>
+    <string name="log_relief_dose">Dose (optional)</string>
+    <string name="log_relief_dose_placeholder">e.g. 400 mg</string>
+    <string name="log_relief_remove">Remove %1$s</string>
+    <string name="today_yesterday">Yesterday</string>
+    <string name="entry_types_relief_doses">Doses of %1$s</string>
     <string name="log_add">Save %1$s</string>
     <string name="log_saved">%1$s saved</string>
     <string name="log_ended">%1$s ended</string>

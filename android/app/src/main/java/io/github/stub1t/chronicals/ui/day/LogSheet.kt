@@ -61,7 +61,6 @@ fun hasDuration(category: String?) = category == "symptom" || category == "event
 
 /** Field key of what was taken for a symptom; own entries are kept in the type's extra options under it. */
 const val RELIEF_KEY = "relief"
-private const val PAINKILLER = "Painkiller"
 private val DURATIONS = listOf(15L, 30L, 60L, 120L, 240L)
 
 private sealed interface Length {
@@ -169,18 +168,10 @@ fun LogSheet(
 
                 LogFields(type, values, color, onChange = { key, value -> values[key] = value }, onAddOption = onAddOption)
 
-                if (type.category == "symptom") {
-                    val relief = (values[RELIEF_KEY] as? List<*>)?.map { it.toString() } ?: emptyList()
-                    val options = (medications.filter { it.isActive }.map { it.name } + PAINKILLER + (type.extraOptions[RELIEF_KEY] ?: emptyList()) + relief).distinct()
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Label(stringResource(if (type.id == "builtin-allergy") R.string.log_relief else R.string.log_painkillers))
-                        Chips(null, options, color, picked = { it in relief },
-                            onPick = { values[RELIEF_KEY] = if (it in relief) relief - it else relief + it },
-                            onAddOption = { _, typed -> onAddOption(RELIEF_KEY, typed) },
-                            onAdded = { if (it !in relief) values[RELIEF_KEY] = relief + it },
-                            addLabel = stringResource(R.string.log_relief_placeholder), capitalize = false)
-                    }
-                }
+                if (type.category == "symptom") ReliefField(
+                    type, medications, (values[RELIEF_KEY] as? List<*>)?.map { it.toString() } ?: emptyList(), color,
+                    onChange = { values[RELIEF_KEY] = it }, onAddOption = onAddOption,
+                )
                 Box(Modifier.padding(4.dp))
             }
 
